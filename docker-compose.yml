@@ -1,0 +1,136 @@
+version: "3.9"
+
+# ============================================================
+# Distributed Log Aggregation & Query Platform
+# ============================================================
+# Services:
+#   zookeeper      — Kafka needs this to manage cluster state
+#   kafka          — Message queue between ingester and consumer
+#   elasticsearch  — Stores and indexes all log events
+#   kibana         — Optional UI to browse logs in Elasticsearch
+#   ingester       — HTTP API that accepts logs and queues to Kafka
+#   consumer       — Reads from Kafka, writes to Elasticsearch
+#   api            — HTTP API for querying logs
+# ============================================================
+
+services:
+
+  # ---- Infrastructure ----------------------------------------
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"    # Accessible from your machine for testing
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # 3 partitions = 3 consumer instances can process in parallel
+      KAFKA_NUM_PARTITIONS: 3
+      # Keep messages for 7 days (useful for replaying missed events)
+      KAFKA_LOG_RETENTION_HOURS: 168
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    environment:
+      - discovery.type=single-node          # Single node for dev (use cluster in prod)
+      - xpack.security.enabled=false        # No auth for local dev
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"  # Limit memory for local dev
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "5601:5601"    # Browse to http://localhost:5601
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+
+  # ---- Application services ----------------------------------
+
+  ingester:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.ingester
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_TOPIC: logs
+      PORT: "8080"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  consumer:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.consumer
+    environment:
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_TOPIC: logs
+      KAFKA_GROUP_ID: log-consumer-group
+      ES_ADDRESSES: http://elasticsearch:9200
+    depends_on:
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    # Scale up: docker compose up --scale consumer=3
+    # Kafka will distribute partitions across all consumer instances
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    ports:
+      - "8081:8081"
+    environment:
+      ES_ADDRESSES: http://elasticsearch:9200
+      PORT: "8081"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  es_data:    # Persists Elasticsearch data across container restarts
