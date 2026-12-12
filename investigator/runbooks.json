@@ -1,0 +1,58 @@
+[
+  {
+    "id": "pool",
+    "title": "Database connection pool exhausted",
+    "signal": "pool_used_pct",
+    "limit": 90,
+    "guide": "Compare active connections with the pool limit. Inspect long-running transactions and connection leaks before changing capacity.",
+    "examples": [
+      "database connection unavailable acquire timeout",
+      "HikariPool waiting for connection pool saturated",
+      "SQL checkout timed out too many clients",
+      "postgres connection slots exhausted pool_used_pct",
+      "connection lease queue is full"
+    ]
+  },
+  {
+    "id": "memory",
+    "title": "Container memory pressure",
+    "signal": "memory_pct",
+    "limit": 90,
+    "guide": "Compare the container limit with resident memory. Inspect restart history, allocation profiles and heap growth since deployment.",
+    "examples": [
+      "memory allocation failed",
+      "heap space error process killed",
+      "OOMKilled container exceeded memory limit",
+      "out of memory garbage collection pressure memory_pct",
+      "allocation failure heap exhausted"
+    ]
+  },
+  {
+    "id": "upstream",
+    "title": "Upstream dependency timeout",
+    "signal": "upstream_ms",
+    "limit": 1500,
+    "guide": "Follow the trace to the slow dependency. Compare client deadlines with upstream latency and check retry volume.",
+    "examples": [
+      "upstream response deadline exceeded",
+      "gateway 504 dependency unavailable",
+      "read timed out awaiting remote service",
+      "upstream_ms socket timeout gateway",
+      "slow downstream API request timeout"
+    ]
+  },
+  {
+    "id": "settlement",
+    "title": "Settlement report discrepancy",
+    "signal": "exception_count",
+    "limit": 1,
+    "guide": "Compare the signed processor statement with the merchant posting. Check the outbox and Kafka lag before declaring a missing settlement.",
+    "examples": [
+      "settlement amount mismatch",
+      "clearing statement missing",
+      "processor reported short amount",
+      "reconciliation exception_count merchant net discrepancy",
+      "missing processor settlement report"
+    ]
+  }
+]
