@@ -1,4 +1,5 @@
 """Only these two read operations are exposed over MCP stdio."""
+
 import json
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations

@@ -1,4 +1,5 @@
 """Exercise live Kafka, Redis and PostgreSQL via the public API."""
+
 import json
 import time
 import uuid
@@ -6,10 +7,15 @@ from urllib.request import Request, urlopen
 
 
 def api(path, data=None, method=None, key=None):
-    req = Request("http://localhost:8090/api/" + path,
-                  None if data is None else json.dumps(data).encode(),
-                  {"Content-Type": "application/json", "Idempotency-Key": key or str(uuid.uuid4())},
-                  method=method)
+    req = Request(
+        "http://localhost:8090/api/" + path,
+        None if data is None else json.dumps(data).encode(),
+        {
+            "Content-Type": "application/json",
+            "Idempotency-Key": key or str(uuid.uuid4()),
+        },
+        method=method,
+    )
     with urlopen(req, timeout=8) as response:
         return json.loads(response.read() or "null")
 
@@ -32,7 +38,11 @@ if __name__ == "__main__":
     assert api("entries/" + pay["id"]) == entries
     refund = api("transfers", {"cents": 150, "original": pay["id"]})
     expected = {pay["id"]: "MATCHED", refund["id"]: "MATCHED"}
-    for scenario, result in [("TIMEOUT", "MATCHED"), ("SHORT", "MISMATCH"), ("MISSING", "MISSING")]:
+    for scenario, result in [
+        ("TIMEOUT", "MATCHED"),
+        ("SHORT", "MISMATCH"),
+        ("MISSING", "MISSING"),
+    ]:
         item = api("transfers", {"cents": 100, "scenario": scenario})
         expected[item["id"]] = result
     wait(expected)

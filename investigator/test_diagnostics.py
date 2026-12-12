@@ -5,15 +5,29 @@ import json
 
 from agent import graph
 from diagnostics import BY_ID, diagnose, fuse
-from events import (Event, inject, now, FAULTS, otlp, ExportLogsServiceRequest,
-                    ExportMetricsServiceRequest)
+from events import (
+    Event,
+    inject,
+    now,
+    FAULTS,
+    otlp,
+    ExportLogsServiceRequest,
+    ExportMetricsServiceRequest,
+)
 from store import summarize
 
 
 def sample(name):
     events = sorted(inject(name), key=lambda e: e.timestamp, reverse=True)
-    return summarize([dict(payload=e.model_dump(mode="json"),
-                           age=(now() - e.timestamp).total_seconds()) for e in events])
+    return summarize(
+        [
+            dict(
+                payload=e.model_dump(mode="json"),
+                age=(now() - e.timestamp).total_seconds(),
+            )
+            for e in events
+        ]
+    )
 
 
 class Diagnostics(unittest.TestCase):
@@ -29,8 +43,10 @@ class Diagnostics(unittest.TestCase):
                     self.assertIn(refs[0], snap["errors"])
 
     def test_relative_threshold(self):
-        rows = [{"age": age, "payload": {"kind":"log","level":"ERROR"}}
-                for age in [20]*7 + [700]*18]
+        rows = [
+            {"age": age, "payload": {"kind": "log", "level": "ERROR"}}
+            for age in [20] * 7 + [700] * 18
+        ]
         self.assertFalse(summarize(rows)["spike"])
         self.assertTrue(summarize(rows[:7])["spike"])
 
@@ -55,21 +71,36 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(next(otlp(metrics.SerializeToString(), False)).value, 89)
 
     def test_deployment_after_onset(self):
-        events = [Event(service="a", kind="deploy", message="late"),
-                  Event(service="a", level="ERROR", message="boom",
-                        timestamp=now()-timedelta(minutes=1))]
-        self.assertIsNone(summarize([dict(payload=e.model_dump(mode="json"), age=i*60)
-                                     for i, e in enumerate(events)])["deployment"])
+        events = [
+            Event(service="a", kind="deploy", message="late"),
+            Event(
+                service="a",
+                level="ERROR",
+                message="boom",
+                timestamp=now() - timedelta(minutes=1),
+            ),
+        ]
+        self.assertIsNone(
+            summarize(
+                [
+                    dict(payload=e.model_dump(mode="json"), age=i * 60)
+                    for i, e in enumerate(events)
+                ]
+            )["deployment"]
+        )
 
 
 class Workflow(unittest.IsolatedAsyncioTestCase):
     async def test_grounded_report(self):
         snap = sample("pool")
         session = Mock()
-        session.call_tool = AsyncMock(side_effect=[
-            Mock(isError=False, content=[Mock(text=json.dumps(value))])
-            for value in [snap, ["pool", "memory"]]])
-        result = await graph(session).ainvoke({"service":"checkout"})
+        session.call_tool = AsyncMock(
+            side_effect=[
+                Mock(isError=False, content=[Mock(text=json.dumps(value))])
+                for value in [snap, ["pool", "memory"]]
+            ]
+        )
+        result = await graph(session).ainvoke({"service": "checkout"})
         self.assertIn(snap["deployment"]["id"], result["report"])
         self.assertIn(result["citations"][0]["id"], result["report"])
         self.assertEqual(session.call_tool.await_count, 2)

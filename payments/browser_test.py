@@ -1,4 +1,5 @@
 """Live dashboard regression test. Run after smoke.py and before load.js."""
+
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as pw:

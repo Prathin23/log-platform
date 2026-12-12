@@ -1,3 +1,55 @@
+# Payment processing and incident investigation
+
+[![Payment ledger](https://github.com/Prathin23/log-platform/actions/workflows/payments.yml/badge.svg)](https://github.com/Prathin23/log-platform/actions/workflows/payments.yml)
+[![Incident investigator](https://github.com/Prathin23/log-platform/actions/workflows/investigator.yml/badge.svg)](https://github.com/Prathin23/log-platform/actions/workflows/investigator.yml)
+[![Cross-service demo](https://github.com/Prathin23/log-platform/actions/workflows/combined.yml/badge.svg)](https://github.com/Prathin23/log-platform/actions/workflows/combined.yml)
+
+Follow a payment from a double-entry journal to an incident report. Both applications run independently. A shared demo connects them using real events from the simulator.
+
+| Project | What to try | Implementation |
+| --- | --- | --- |
+| [Distributed payment processing and reconciliation](payments/) | Replay a request, issue a partial refund, then compare the ledger with a short settlement. | Java 21, Spring Boot, PostgreSQL, Kafka, Redis, React, Prometheus, Grafana, Testcontainers, k6 |
+| [AI production incident investigator](investigator/) | Inject a fault, inspect a correlated deployment and export an evidence-backed report. | Python, FastAPI, LangGraph, MCP, OpenTelemetry, Kafka, Elasticsearch, pgvector, scikit-learn, Prometheus, React |
+
+| [Settlement desk](payments/) | [Investigation workspace](investigator/) |
+| --- | --- |
+| [![A short settlement](docs/payments.png)](payments/) | [![Deployment and incident timeline](docs/investigator.png)](investigator/) |
+
+## Run the connected demo
+
+Install Docker Compose v2 and Python 3.11 or newer. From the repository root, run the following commands on an idle stack. No model download, card data or API key is needed.
+
+```sh
+docker compose -f payments/compose.yaml up -d --build --wait
+docker compose -f investigator/compose.yaml up -d --build --wait
+python demo.py
+```
+
+The script creates five simulated $1 payments. Each processor statement comes back one cent short. The script forwards those five discrepancies and their transaction IDs to the investigator. It checks that the resulting hypothesis cites one of the actual payments.
+
+Open [Clearing](http://localhost:8090) to inspect the two sides of a posting. Open [Casebook](http://localhost:8091) and select the `clearing-` service to inspect the cited evidence. The payment service and investigator each own a separate Kafka broker and database.
+
+```sh
+docker compose -f investigator/compose.yaml down
+docker compose -f payments/compose.yaml down
+```
+
+## Reproducible checks
+
+| Check | Observed outcome |
+| --- | --- |
+| [Payment replay load test](https://github.com/Prathin23/log-platform/actions/runs/49027843567) | 1,497 matching receipt pairs in 20 seconds with eight virtual users. Zero failed HTTP requests out of 2,994. |
+| [Investigation evaluation](https://github.com/Prathin23/log-platform/actions/runs/49028108948) | All four injected faults identified, with correct abstention on an unknown signal and a quiet service. |
+
+These are local Docker workloads on GitHub-hosted runners. The synthetic evaluation measures only the included cases.
+
+## Original Go log platform
+
+The original Go files and Compose configuration remain in the root. The investigator accepts the same JSON log fields. The earlier design notes below describe the intended Go package layout. Use the two project directories above for the tested applications.
+
+<details>
+<summary>Original architecture and setup notes</summary>
+
 # Distributed Log Aggregation & Query Platform
 
 A fault-tolerant, distributed log ingestion and query system built in Go.
@@ -249,3 +301,5 @@ git commit -m "feat: distributed log aggregation platform"
 git remote add origin https://github.com/yourname/log-platform.git
 git push -u origin main
 ```
+
+</details>

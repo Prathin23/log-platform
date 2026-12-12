@@ -1,10 +1,8 @@
 import asyncio
-import json
 import logging
 import os
 import sys
 import threading
-import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -33,8 +31,13 @@ def consume(stop):
     while not stop.is_set():
         client = None
         try:
-            client = KafkaConsumer(TOPIC, bootstrap_servers=BROKER, group_id="casebook-v1",
-                                   enable_auto_commit=False, auto_offset_reset="earliest")
+            client = KafkaConsumer(
+                TOPIC,
+                bootstrap_servers=BROKER,
+                group_id="casebook-v1",
+                enable_auto_commit=False,
+                auto_offset_reset="earliest",
+            )
             while not stop.is_set():
                 batch = client.poll(timeout_ms=500, max_records=500)
                 if client.assignment():
@@ -45,13 +48,19 @@ def consume(stop):
                 for messages in batch.values():
                     for msg in messages:
                         try:
-                            valid.append(Event.model_validate_json(msg.value).model_dump(mode="json"))
+                            valid.append(
+                                Event.model_validate_json(msg.value).model_dump(
+                                    mode="json"
+                                )
+                            )
                         except ValueError:
                             INVALID.inc()
                 store.save(valid)
                 client.commit()
         except Exception:
-            logger.exception("Ingestion paused. Rejoining from the last committed offset")
+            logger.exception(
+                "Ingestion paused. Rejoining from the last committed offset"
+            )
             stop.wait(2)
         finally:
             ALIVE.set(0)
@@ -62,15 +71,22 @@ def consume(stop):
 @asynccontextmanager
 async def lifespan(app):
     store.initialize()
-    app.state.kafka = KafkaProducer(bootstrap_servers=BROKER, retries=4, acks="all",
-                                    max_block_ms=12000)
+    app.state.kafka = KafkaProducer(
+        bootstrap_servers=BROKER, retries=4, acks="all", max_block_ms=12000
+    )
     stop = threading.Event()
     thread = threading.Thread(target=consume, args=(stop,), daemon=True)
     thread.start()
     try:
-        params = StdioServerParameters(command=sys.executable, args=["tools_server.py"],
-                                       env={k: os.environ[k] for k in ("DATABASE_URL", "SEARCH_URL")
-                                            if k in os.environ})
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["tools_server.py"],
+            env={
+                k: os.environ[k]
+                for k in ("DATABASE_URL", "SEARCH_URL")
+                if k in os.environ
+            },
+        )
         async with stdio_client(params) as streams, ClientSession(*streams) as session:
             await session.initialize()
             app.state.agent = graph(session)
@@ -87,8 +103,12 @@ app = FastAPI(title="Casebook", lifespan=lifespan)
 def publish(events):
     if not 1 <= len(events) <= 500:
         raise HTTPException(422, "Submit between 1 and 500 signals")
-    pending = [app.state.kafka.send(TOPIC, key=e.service.encode(),
-               value=e.model_dump_json().encode()) for e in events]
+    pending = [
+        app.state.kafka.send(
+            TOPIC, key=e.service.encode(), value=e.model_dump_json().encode()
+        )
+        for e in events
+    ]
     for ack, event in zip(pending, events):
         ack.get(timeout=15)
         INGESTED.labels(event.kind).inc()
@@ -104,7 +124,10 @@ def ingest(events: list[Event]):
 async def collect(signal: str, request: Request):
     if signal not in ("logs", "metrics"):
         raise HTTPException(404)
-    if request.headers.get("content-type", "").split(";")[0] != "application/x-protobuf":
+    if (
+        request.headers.get("content-type", "").split(";")[0]
+        != "application/x-protobuf"
+    ):
         raise HTTPException(415, "Send uncompressed OTLP/HTTP protobuf")
     try:
         batch = list(otlp(await request.body(), signal == "logs"))
@@ -132,7 +155,9 @@ def services():
 @app.get("/api/investigate/{service}")
 async def investigate(service: str):
     try:
-        result = await asyncio.wait_for(app.state.agent.ainvoke({"service": service}), timeout=65)
+        result = await asyncio.wait_for(
+            app.state.agent.ainvoke({"service": service}), timeout=65
+        )
     except (RuntimeError, TimeoutError) as exc:
         raise HTTPException(503, "Diagnostic tools unavailable") from exc
     result["manuals"] = [BY_ID[key] for key in result["books"]]

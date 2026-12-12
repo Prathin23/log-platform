@@ -24,22 +24,30 @@ def initialize():
         db.execute("""CREATE TABLE IF NOT EXISTS events(
             id text PRIMARY KEY, service text, at timestamptz, payload jsonb)""")
         db.execute("CREATE INDEX IF NOT EXISTS timeline ON events(service,at DESC)")
-        db.execute("CREATE TABLE IF NOT EXISTS manuals(id text PRIMARY KEY, embedding vector(4))")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS manuals(id text PRIMARY KEY, embedding vector(4))"
+        )
         for book in BOOKS:
             text = " ".join(book["examples"] + [book["title"]])
-            db.execute("""INSERT INTO manuals VALUES (%s,%s::vector)
+            db.execute(
+                """INSERT INTO manuals VALUES (%s,%s::vector)
                        ON CONFLICT(id) DO UPDATE SET embedding=excluded.embedding""",
-                       (book["id"], json.dumps(vector(text))))
-            client.put("/manuals/_doc/" + book["id"], json={"text": text}).raise_for_status()
+                (book["id"], json.dumps(vector(text))),
+            )
+            client.put(
+                "/manuals/_doc/" + book["id"], json={"text": text}
+            ).raise_for_status()
         client.post("/manuals/_refresh").raise_for_status()
 
 
 def save(events):
     with connect() as db:
         with db.cursor() as cur:
-            cur.executemany("""INSERT INTO events VALUES (%s,%s,%s,%s)
+            cur.executemany(
+                """INSERT INTO events VALUES (%s,%s,%s,%s)
                           ON CONFLICT DO NOTHING""",
-                            [(e["id"], e["service"], e["timestamp"], Jsonb(e)) for e in events])
+                [(e["id"], e["service"], e["timestamp"], Jsonb(e)) for e in events],
+            )
 
 
 def services():
@@ -59,9 +67,12 @@ def snapshot(service):
     # A single SQL snapshot keeps counts aligned with samples under concurrent ingestion.
     with connect() as db:
         db.execute("SET TRANSACTION READ ONLY")
-        rows = db.execute("""SELECT payload,extract(epoch FROM now()-at)::float AS age
+        rows = db.execute(
+            """SELECT payload,extract(epoch FROM now()-at)::float AS age
             FROM events WHERE service=%s AND at BETWEEN now()-interval '35 minutes' AND now()
-            ORDER BY at DESC""", (service,)).fetchall()
+            ORDER BY at DESC""",
+            (service,),
+        ).fetchall()
     return summarize(rows)
 
 
@@ -77,25 +88,41 @@ def summarize(rows):
         if e["kind"] == "metric" and age <= 300:
             metrics.setdefault(e["metric"], e)
         if e["kind"] == "log" and e["level"] in ("ERROR", "FATAL"):
-            bins[min(int(age // 60),34)] += 1
+            bins[min(int(age // 60), 34)] += 1
             if age <= 300:
                 recent.append(e)
             else:
                 previous += 1
     baseline = previous / 6
-    if deployment and recent and datetime.fromisoformat(deployment["timestamp"]) > datetime.fromisoformat(recent[-1]["timestamp"]):
+    if (
+        deployment
+        and recent
+        and datetime.fromisoformat(deployment["timestamp"])
+        > datetime.fromisoformat(recent[-1]["timestamp"])
+    ):
         deployment = None
-    return dict(errors=recent[:12], count=len(recent), baseline=round(baseline, 2),
-                spike=len(recent) >= max(5, baseline * 3), metrics=list(metrics.values())[:20],
-                deployment=deployment, trend=[bins[i] for i in reversed(range(35))])
+    return dict(
+        errors=recent[:12],
+        count=len(recent),
+        baseline=round(baseline, 2),
+        spike=len(recent) >= max(5, baseline * 3),
+        metrics=list(metrics.values())[:20],
+        deployment=deployment,
+        trend=[bins[i] for i in reversed(range(35))],
+    )
 
 
 def retrieve(query):
-    response = httpx.post(SEARCH + "/manuals/_search", timeout=5,
-                          json={"query": {"match": {"text": query}}, "size": 4})
+    response = httpx.post(
+        SEARCH + "/manuals/_search",
+        timeout=5,
+        json={"query": {"match": {"text": query}}, "size": 4},
+    )
     lexical = [h["_id"] for h in response.raise_for_status().json()["hits"]["hits"]]
     with connect() as db:
         db.execute("SET TRANSACTION READ ONLY")
-        rows = db.execute("SELECT id FROM manuals ORDER BY embedding <=> %s::vector LIMIT 4",
-                          (json.dumps(vector(query)),)).fetchall()
+        rows = db.execute(
+            "SELECT id FROM manuals ORDER BY embedding <=> %s::vector LIMIT 4",
+            (json.dumps(vector(query)),),
+        ).fetchall()
     return fuse(lexical, [row["id"] for row in rows])

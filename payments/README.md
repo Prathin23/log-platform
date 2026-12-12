@@ -2,6 +2,8 @@
 
 A Java 21 and Spring Boot sandbox for answering a deceptively hard question. If the network drops after a payment, did the customer pay twice?
 
+![A $42.50 payment with a $42.49 settlement highlighted for review](../docs/payments.png)
+
 ## Run it
 
 From this directory with Docker Compose v2, run `docker compose up --build -d --wait`. Open the [settlement desk](http://localhost:8090) and the provisioned [Grafana dashboard](http://localhost:3090). All balances are simulated USD. Only the web ports bind to localhost.
@@ -46,3 +48,7 @@ Repeat the command for the same ID. Use a fresh key and supply `original` with t
 - `docker compose down` stops the stack. Add `-v` only to erase local demo history.
 
 This is a local training system with two shared accounts, one broker and a simulated processor. The accounts deliberately serialize postings. The retry model covers a transient pre-post timeout. A real processor with an ambiguous external outcome would require a status inquiry before retry. There is no authentication, real card processing or bank connectivity.
+
+### Recorded sandbox run
+
+The [GitHub Actions run](https://github.com/Prathin23/log-platform/actions/runs/49027843567) passed all four Testcontainers tests and the full settlement smoke test. On the same runner, k6 sent 2,994 requests in 1,497 pairs with eight virtual users and a 100 ms pause between pairs. All paired IDs matched. The 95th percentile HTTP duration was 8.12 ms. This includes fast idempotent replays and measures the API response before asynchronous settlement. It is a regression workload on one host.
