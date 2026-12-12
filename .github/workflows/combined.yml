@@ -1,0 +1,24 @@
+name: Cross-service demo
+on:
+  push:
+    paths: ['demo.py', '.github/workflows/combined.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f payments/compose.yaml up -d --build --wait --wait-timeout 240 api
+      - run: docker compose -f investigator/compose.yaml up -d --build --wait --wait-timeout 240 api
+      - run: python3 demo.py
+      - if: failure()
+        run: |
+          docker compose -f payments/compose.yaml logs --tail=50
+          docker compose -f investigator/compose.yaml logs --tail=50
+      - if: always()
+        run: |
+          docker compose -f payments/compose.yaml down -v
+          docker compose -f investigator/compose.yaml down -v
