@@ -10,7 +10,13 @@ services:
       retries: 30
   cache:
     image: redis:7-alpine
+  broker-storage:
+    image: alpine:3.22
+    command: ["chown", "1000:1000", "/data"]
+    volumes: [events:/data]
   broker:
+    depends_on:
+      broker-storage: {condition: service_completed_successfully}
     image: apache/kafka:3.9.1
     environment:
       KAFKA_NODE_ID: 1
