@@ -27,6 +27,11 @@ jobs:
           DOCKER_API_VERSION: '1.44'
       - run: docker compose up -d --build --wait --wait-timeout 240
       - run: python smoke.py
+      - run: pip install playwright==1.55.0 && python browser_test.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payments-dashboard
+          path: payments/desk.png
       - run: docker compose run --rm load
       - if: failure()
         run: docker compose logs --tail=100
